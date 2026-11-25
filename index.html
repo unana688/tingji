@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>听记 · 实时转写</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm working tool, a pro field recorder; focused and quiet
+   IDEA: a reporter's recorder clipped to a notebook — live tape on top, notes below
+   PICTURE: the record button with a live level ring + the scrolling transcript itself
+   COLOUR and TYPE: paper white / deep ink, one signal red for "recording", teal for AI; Noto Sans SC
+   LAYOUT: deck bar (timer, langs, record) → transcript | notes+AI; stacks on phones */
+:root{color-scheme:light dark;--bg:light-dark(#f6f5f1,#121417);--card:light-dark(#ffffff,#1b1e23);--ink:light-dark(#16181c,#eceae4);--mute:light-dark(#6b6e75,#9a9ca3);--line:light-dark(#e3e1da,#2b2f36);--red:#e23b2e;--teal:light-dark(#0f7c78,#3cc2bb);--hl:light-dark(#fff1a8,#5a4c12)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans SC",system-ui,-apple-system,"PingFang SC","Malgun Gothic",sans-serif;overflow-x:clip}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:10px;min-height:44px;padding:0 14px}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,[contenteditable]:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:16px max(4vw,14px) 40px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+h1{font-size:clamp(26px,4vw,36px);line-height:1.05;margin:0;font-weight:900;letter-spacing:-.01em}
+h1 small{font-size:15px;font-weight:500;color:var(--mute);margin-left:8px}
+.sp{flex:1}
+.deck{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center}
+.rec{position:relative;width:96px;height:96px;border-radius:50%;border:0;background:var(--red);box-shadow:0 8px 24px -8px rgba(226,59,46,.6);display:grid;place-items:center;padding:0}
+.rec::after{content:"";width:30px;height:30px;border-radius:50%;background:#fff;transition:.2s}
+.rec.on::after{border-radius:6px;width:28px;height:28px}
+.rec .ring{position:absolute;inset:-8px;border-radius:50%;border:3px solid var(--red);opacity:0}
+.rec.on .ring{animation:pulse 1.6s infinite}
+@keyframes pulse{0%{transform:scale(.9);opacity:.7}100%{transform:scale(1.2);opacity:0}}
+@media(prefers-reduced-motion:reduce){.rec.on .ring{animation:none;opacity:.5}}
+.time{font-size:clamp(34px,6vw,52px);font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+.status{color:var(--mute);font-size:14px;margin-top:4px}
+.status.live{color:var(--red);font-weight:700}
+.langs{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.langs button{border-radius:999px;padding:0 16px}
+.langs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.partial{margin-top:10px;min-height:26px;color:var(--mute);font-style:italic}
+.grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;margin-top:16px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;display:flex;flex-direction:column;overflow:hidden}
+.ph{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.ph h2{font-size:17px;margin:0;font-weight:700}
+.ph input{flex:1;min-width:120px;height:40px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 12px;font-size:16px}
+.tx{flex:1;overflow:auto;max-height:62vh;min-height:320px;padding:6px 6px 16px}
+.seg{display:grid;grid-template-columns:58px minmax(0,1fr) auto;gap:8px;padding:8px;border-radius:10px}
+.seg:hover{background:var(--bg)}
+.seg.star{background:var(--hl)}
+.seg .t{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums;padding-top:3px;white-space:nowrap}
+.seg .tag{display:inline-block;font-size:12px;color:var(--mute);border:1px solid var(--line);border-radius:6px;padding:0 5px;margin-right:6px}
+.seg .x{outline:none;white-space:pre-wrap;overflow-wrap:anywhere}
+.seg .tr{color:var(--teal);font-size:14px;margin-top:2px}
+.seg .acts{display:flex;gap:2px;opacity:.55}
+.seg:hover .acts,.seg.star .acts{opacity:1}
+.seg .acts button{border:0;background:none;min-height:36px;min-width:36px;padding:0;border-radius:8px;font-size:16px}
+mark{background:var(--hl);color:inherit;border-radius:3px}
+.empty{color:var(--mute);text-align:center;padding:60px 20px}
+.tabs{display:flex;gap:4px}
+.tabs button{border:0;background:none;border-radius:8px;min-height:38px;padding:0 10px;color:var(--mute)}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink);font-weight:700}
+.pb{padding:14px;display:flex;flex-direction:column;gap:10px;flex:1}
+textarea{width:100%;min-height:240px;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:12px;font-size:16px;resize:vertical}
+.out{white-space:pre-wrap;background:var(--bg);border-radius:12px;padding:12px;min-height:120px;font-size:15px;overflow-wrap:anywhere}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row select,.row input{height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 10px;font-size:16px}
+.row input{flex:1}
+.pri{background:var(--teal);color:#fff;border-color:var(--teal);font-weight:700}
+.note{font-size:13px;color:var(--mute)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.drawer{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:9}
+.drawer.open{display:block}
+.drawer .in{position:absolute;right:0;top:0;bottom:0;width:min(380px,92vw);background:var(--card);padding:16px;overflow:auto}
+.hist{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.hist button{text-align:left;padding:10px 12px;height:auto}
+.hist b{display:block}.hist span{font-size:13px;color:var(--mute)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:10}
+.toast.show{opacity:1}
+.warn{display:none;margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--hl);font-size:14px}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}.tx{max-height:none}}
+@media(max-width:600px){.deck{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center}.langs{justify-content:center}.seg{grid-template-columns:minmax(0,1fr) auto}.seg .t{grid-column:1/-1;padding:0}}
+
+.opts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:14px;color:var(--mute)}
+.opts select{height:40px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 8px;font-size:16px;color:var(--ink)}
+.big{display:none;margin-top:12px}
+
+
+.opts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:14px;color:var(--mute)}
+.opts select{height:40px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 8px;font-size:16px;color:var(--ink)}
+.seg .tr{color:var(--teal);font-size:14px;margin-top:2px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--teal);color:var(--teal);font-weight:700;text-decoration:none;background:var(--card)}
+.ttl{width:100%;border:0;border-bottom:1px dashed var(--line);background:none;font-size:18px;font-weight:700;padding:6px 2px;margin-bottom:10px}
+.spk{display:flex;gap:6px;flex-wrap:wrap}
+.spk button{min-height:38px;padding:0 12px;border-radius:999px}
+.spk button[aria-pressed=true]{background:var(--teal);color:#fff;border-color:var(--teal)}
+.seg .who{display:inline-block;font-size:12px;font-weight:700;color:#fff;background:var(--teal);border:0;border-radius:6px;padding:0 6px;margin-right:6px;min-height:0;cursor:pointer;font-family:inherit}
+.seg .who.none{background:none;color:var(--mute);border:1px dashed var(--line)}
+.notime .seg{grid-template-columns:minmax(0,1fr) auto}.notime .seg .t{display:none}
+.mini{display:flex;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--mute);align-items:center}
+.ph .mini input{flex:none;min-width:0;width:18px;height:18px;padding:0;vertical-align:middle}
+@media(max-width:600px){.opts{justify-content:center}}
+textarea.small{min-height:90px}
+.fmt{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.fmt button{height:auto;padding:10px 12px;text-align:left}
+.fmt b{display:block}.fmt span{font-size:12px;color:var(--mute)}
+.ready{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.file{display:flex;gap:6px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.file b{flex:1;font-size:14px;overflow-wrap:anywhere}
+.file button{min-height:38px;padding:0 10px}
+.fld{display:flex;flex-direction:column;gap:6px;margin-top:14px;font-size:14px}
+.fld input,.fld select{height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 10px;font-size:16px}
+.chk{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:15px}
+.chk input{width:20px;height:20px}
+#pdfStage{position:fixed;left:-10000px;top:0}
+.pg{width:794px;height:1123px;padding:56px 60px;background:#fff;color:#16181c;font:14px/1.65 "Noto Sans SC","PingFang SC","Apple SD Gothic Neo","Hiragino Sans",sans-serif;overflow:hidden;box-sizing:border-box}
+.pg h1{font-size:26px;margin:0 0 4px}.pg .m{color:#6b6e75;font-size:12px;margin-bottom:16px}
+.pg h3{font-size:16px;margin:18px 0 6px;border-bottom:2px solid #e23b2e;padding-bottom:4px}
+.pg p{margin:0 0 4px;white-space:pre-wrap}
+.pg .r{display:grid;grid-template-columns:70px 1fr;gap:8px;padding:3px 0;border-bottom:1px solid #eee}
+.pg .r i{font-style:normal;color:#6b6e75;font-size:12px}.pg .r em{display:block;font-style:normal;color:#0f7c78;font-size:12.5px}
+.pg .r.s{background:#fff6c9}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>听记<small>边录边转文字 · 中 / 英 / 韩 / 日</small></h1>
+    <span class="sp"></span>
+    <button id="newBtn">＋ 新记录</button>
+    <button id="histBtn">历史</button>
+    <button id="setBtn">AI 设置</button>
+  </header>
+
+  <input class="ttl" id="title" placeholder="给这次记录起个名字（比如：周三供应商会议）" aria-label="记录名称">
+  <section class="deck">
+    <button class="rec" id="recBtn" aria-label="开始录音"><span class="ring"></span></button>
+    <div>
+      <div class="time" id="time">00:00:00</div>
+      <div class="status" id="status">选好语言，点红色按钮开始</div>
+      <div class="langs" id="langs"></div>
+      <div class="opts">单次最长
+        <select id="limit" aria-label="单次最长时长"><option value="60">1 小时</option><option value="120" selected>2 小时</option><option value="180">3 小时</option><option value="0">不限</option></select>
+        <span id="remain"></span><span id="aiState"></span>
+      </div>
+      <div class="opts">发言人 <div class="spk" id="spk"></div><button id="markBtn">⭐ 标记刚才这句</button></div>
+      <div class="partial" id="partial"></div>
+      <div class="warn" id="warn"></div>
+    </div>
+  </section>
+
+  <div class="grid">
+    <section class="panel">
+      <div class="ph">
+        <h2>实时转写</h2>
+        <input id="q" type="search" placeholder="搜索文字…" aria-label="搜索">
+        <div class="mini"><label><input type="checkbox" id="showT" checked> 时间</label><label><input type="checkbox" id="filler"> 去掉“嗯、啊、呃”</label></div>
+      </div>
+      <div class="tx" id="tx"></div>
+    </section>
+    <section class="panel">
+      <div class="ph">
+        <div class="tabs" role="tablist" id="tabs">
+          <button role="tab" data-t="notes" aria-selected="true">笔记</button>
+          <button role="tab" data-t="sum" aria-selected="false">AI 总结</button>
+          <button role="tab" data-t="ask" aria-selected="false">AI 问答</button>
+        </div>
+      </div>
+      <div class="pb" data-p="notes">
+        <textarea id="notes" placeholder="边听边写自己的笔记… 点转写里的 📌 可以把那句话插进笔记"></textarea>
+        <div class="note">自动保存在这台设备的浏览器里。录音时屏幕保持常亮，请不要锁屏或切到别的 App。</div>
+      </div>
+      <div class="pb" data-p="sum" hidden>
+        <div class="row"><select id="tpl" aria-label="总结模板"><option value="meet">会议纪要</option><option value="deal">商务谈判</option><option value="interview">访谈 / 面试</option><option value="class">课堂 / 讲座</option></select><button class="pri" id="sumBtn">立即总结</button><button id="cleanBtn">AI 整理稿</button><span class="note" id="sumNote">开启“实时总结”后，录音中会自动更新</span></div>
+        <div class="out" id="sumOut">还没有总结。</div>
+      </div>
+      <div class="pb" data-p="ask" hidden>
+        <div class="row"><input id="askQ" placeholder="比如：对方提到的价格是多少？"><button class="pri" id="askBtn">提问</button></div>
+        <div class="out" id="askOut">针对这段录音提问，AI 只根据转写回答。</div>
+      </div>
+    </section>
+  </div>
+
+  <div class="bar">
+    <button class="pri" id="expBtn">导出 / 分享文件</button>
+    <a class="btn" id="clLink" href="https://claude.ai/artifact/Xp7HCLWLNYkNoQoBQ32nZB" target="_blank" rel="noopener">用会员 AI 总结（免费）</a>
+    <button id="cpBtn">复制全文</button>
+    <span class="sp"></span>
+    <button id="clrBtn">清空本条</button>
+  </div>
+</div>
+
+<div class="drawer" id="hDrawer"><div class="in">
+  <div class="row"><h2 style="margin:0;font-size:20px;flex:1">历史记录</h2><button data-close>关闭</button></div>
+  <div class="hist" id="hist"></div>
+</div></div>
+
+<div class="drawer" id="eDrawer"><div class="in">
+  <div class="row"><h2 style="margin:0;font-size:20px;flex:1">导出 / 分享</h2><button data-close>关闭</button></div>
+  <div class="note" style="margin-top:6px">点格式生成文件，再点“分享”可以直接发到 Numbers、Freeform、GoodNotes、备忘录、微信、邮件等。</div>
+  <div class="fmt" id="fmt">
+    <button data-f="pdf"><b>PDF</b><span>GoodNotes · Freeform · 打印 · 发给别人</span></button>
+    <button data-f="xlsx"><b>Excel 表格 .xlsx</b><span>Numbers · Excel · Google 表格</span></button>
+    <button data-f="png"><b>图片 PNG</b><span>Freeform · 相册 · 聊天</span></button>
+    <button data-f="csv"><b>CSV 表格</b><span>Numbers · Excel 通用</span></button>
+    <button data-f="md"><b>Markdown</b><span>Notion · Obsidian</span></button>
+    <button data-f="txt"><b>纯文本 TXT</b><span>任何设备都能打开</span></button>
+    <button data-f="srt"><b>字幕 SRT</b><span>视频字幕</span></button>
+    <button data-f="all"><b>全部生成</b><span>一次生成以上所有格式</span></button>
+  </div>
+  <div class="ready" id="ready"></div>
+</div></div>
+
+<div class="drawer" id="sDrawer"><div class="in">
+  <div class="row"><h2 style="margin:0;font-size:20px;flex:1">AI 设置</h2><button data-close>关闭</button></div>
+  <div class="note" style="margin-top:6px">不填密钥也行：录完点「用会员 AI 总结（免费）」。密钥只在开会时要“实时翻译 / 自动总结”才需要（按用量付费）。密钥只保存在这台设备上，不会写进网页文件。</div>
+  <label class="fld">Claude API 密钥<input id="key" type="password" placeholder="sk-ant-…" autocomplete="off"></label>
+  <div class="note">在 console.anthropic.com 注册 → API Keys → Create Key 获取。建议在那里设一个每月消费上限。</div>
+  <label class="chk"><input type="checkbox" id="liveTr"> 实时翻译每一句</label>
+  <label class="fld">翻译成<select id="trLang"><option>中文</option><option>English</option><option>한국어</option><option>日本語</option></select></label>
+  <label class="chk"><input type="checkbox" id="liveSum"> 录音中自动更新总结</label>
+  <label class="fld">总结间隔<select id="sumEvery"><option value="2">每 2 分钟</option><option value="3" selected>每 3 分钟</option><option value="5">每 5 分钟</option><option value="10">每 10 分钟</option></select></label>
+  <label class="fld">发言人名字（录音时点名字切换，逗号分隔）<input id="spkNames" placeholder="我, 对方, A, B"></label>
+  <label class="fld">专有名词（人名、品牌、产品，逗号分隔；AI 会按这个纠正错字）<textarea class="small" id="terms" placeholder="例如：优选小店, DERME AUVEN, 1688, Temu"></textarea></label>
+  <div class="row" style="margin-top:14px"><button class="pri" id="testBtn">测试密钥</button><span class="note" id="testOut"></span></div>
+</div></div>
+
+<div id="pdfStage"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+const LANGS=[{k:'zh',c:'zh-CN',n:'中文'},{k:'en',c:'en-US',n:'English'},{k:'ko',c:'ko-KR',n:'한국어'},{k:'ja',c:'ja-JP',n:'日本語'}];
+const M_FAST='claude-haiku-5-5',M_SMART='claude-sonnet-5-5';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=ms=>{const s=Math.floor(ms/1000);return [s/3600,s%3600/60,s%60].map(v=>String(Math.floor(v)).padStart(2,'0')).join(':')};
+const srtT=ms=>fmt(ms)+','+String(Math.floor(ms%1000)).padStart(3,'0');
+const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('show'),2400)};
+const ls={get:(k,d)=>{try{const v=localStorage.getItem(k);return v===null?d:v}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+const load=()=>{try{return JSON.parse(ls.get('tj.sessions','[]'))}catch(e){return []}};
+const persist=()=>{try{localStorage.setItem('tj.sessions',JSON.stringify(sessions,(k,v)=>k[0]==='_'?undefined:v))}catch(e){toast('保存失败：浏览器存储已满')}};
+const newSession=()=>({id:Date.now(),created:Date.now(),title:'',lang:cur?cur.lang:'zh',segs:[],notes:'',sum:'',sumUpTo:0,elapsed:0});
+const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+
+let cur=null,sessions=load();
+cur=sessions[0]||newSession();if(!sessions.length)sessions.unshift(cur);
+let spk='',rec=null,want=false,live=false,runStart=0,tick=null,lastFinalAt=0,query='',interim='',lock=null,lastSumAt=0,summing=false;
+
+/* ---------- settings ---------- */
+const S={key:()=>$('#key').value.trim(),liveTr:()=>$('#liveTr').checked,liveSum:()=>$('#liveSum').checked};
+$('#key').value=ls.get('tj.key','');$('#liveTr').checked=ls.get('tj.liveTr','0')==='1';$('#liveSum').checked=ls.get('tj.liveSum','0')==='1';
+$('#trLang').value=ls.get('tj.trLang','中文');$('#sumEvery').value=ls.get('tj.sumEvery','3');$('#limit').value=ls.get('tj.limit','120');
+$('#spkNames').value=ls.get('tj.spk','我, 对方, A, B');$('#terms').value=ls.get('tj.terms','');
+$('#showT').checked=ls.get('tj.showT','1')==='1';$('#filler').checked=ls.get('tj.filler','0')==='1';
+const spkList=()=>$('#spkNames').value.split(/[,，、]/).map(s=>s.trim()).filter(Boolean).slice(0,6);
+const drawSpk=()=>{$('#spk').innerHTML=['',...spkList()].map(n=>`<button data-s="${esc(n)}" aria-pressed="${spk===n}">${n?esc(n):'不区分'}</button>`).join('')};
+$('#spkNames').addEventListener('change',e=>{ls.set('tj.spk',e.target.value);drawSpk();draw()});
+$('#terms').addEventListener('change',e=>ls.set('tj.terms',e.target.value));
+$('#spk').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;spk=b.dataset.s;lastFinalAt=0;drawSpk()});
+$('#showT').addEventListener('change',e=>{ls.set('tj.showT',e.target.checked?'1':'0');$('#tx').classList.toggle('notime',!e.target.checked)});
+$('#filler').addEventListener('change',e=>{ls.set('tj.filler',e.target.checked?'1':'0');draw()});
+const FILL=/(^|[\s，。,、])(嗯+|啊+|呃+|额+|唔+|um+|uh+|erm|음+|어+|えー+|あのー?)(?=[\s，。,、!?！？]|$)[，,、]?/gi;
+const clean=t=>$('#filler').checked?t.replace(FILL,'$1').replace(/\s{2,}/g,' ').replace(/^[，,、\s]+/,'').trim():t;
+const terms=()=>$('#terms').value.trim();
+const who=s=>s.spk?`【${s.spk}】`:'';
+$('#title').addEventListener('input',e=>{cur.title=e.target.value;persist()});
+$('#markBtn').addEventListener('click',()=>{const s=cur.segs[cur.segs.length-1];if(!s){toast('还没有内容');return}s.star=true;persist();draw();toast('已标记：'+s.text.slice(0,16))});
+$('#key').addEventListener('change',e=>ls.set('tj.key',e.target.value.trim()));
+$('#liveTr').addEventListener('change',e=>{ls.set('tj.liveTr',e.target.checked?'1':'0');if(e.target.checked&&!S.key())toast('请先填写 API 密钥')});
+$('#liveSum').addEventListener('change',e=>{ls.set('tj.liveSum',e.target.checked?'1':'0');if(e.target.checked&&!S.key())toast('请先填写 API 密钥')});
+$('#trLang').addEventListener('change',e=>ls.set('tj.trLang',e.target.value));
+$('#sumEvery').addEventListener('change',e=>ls.set('tj.sumEvery',e.target.value));
+$('#limit').addEventListener('change',e=>ls.set('tj.limit',e.target.value));
+
+/* ---------- Claude API ---------- */
+const claude=async(prompt,model,max,onText)=>{
+  const key=S.key();if(!key)throw new Error('nokey');
+  const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+    body:JSON.stringify({model,max_tokens:max||1024,stream:!!onText,messages:[{role:'user',content:prompt}]})});
+  if(!res.ok){let m=res.status;try{m=(await res.json()).error.message}catch(e){}throw new Error(String(m))}
+  if(!onText){const j=await res.json();return j.content.map(c=>c.text||'').join('')}
+  const rd=res.body.getReader(),dec=new TextDecoder();let buf='',out='';
+  for(;;){const {done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});const lines=buf.split('\n');buf=lines.pop();
+    for(const l of lines){if(!l.startsWith('data:'))continue;try{const d=JSON.parse(l.slice(5));if(d.type==='content_block_delta'&&d.delta.text){out+=d.delta.text;onText(out)}}catch(e){}}}
+  return out};
+const aiErr=e=>e.message==='nokey'?'请先在“AI 设置”里填写 Claude API 密钥。':/401|invalid x-api-key|authentication/i.test(e.message)?'API 密钥不对，请检查。':/credit|billing/i.test(e.message)?'API 账户余额不足，请到 console.anthropic.com 充值。':/fetch|network/i.test(e.message)?'网络连接失败，请检查网络。':'AI 出错了：'+e.message;
+$('#testBtn').addEventListener('click',async()=>{ls.set('tj.key',S.key());$('#testOut').textContent='测试中…';
+  try{const t=await claude('只回复两个字：成功',M_FAST,20);$('#testOut').textContent='✓ 密钥可用（'+t.trim()+'）'}catch(e){$('#testOut').textContent=aiErr(e)}});
+
+const translate=s=>{if(!S.liveTr()||!S.key())return;const src=s.text,L=$('#trLang').value,ln=LANGS.find(l=>l.k===s.lang).n;
+  if(ln===L){s.tr='';return}clearTimeout(s._h);
+  s._h=setTimeout(()=>claude(`把下面这句会议发言翻译成${L}。只输出译文，不要解释：\n${src}`,M_FAST,400).then(t=>{if(s.text===src){s.tr=t.trim();persist();draw()}}).catch(e=>{$('#aiState').textContent='· 翻译失败：'+aiErr(e)}),900)};
+const fullText=w=>cur.segs.map(s=>(w?`[${fmt(s.t)}] `:'')+who(s)+clean(s.text)).join('\n');
+const TPL={
+  meet:'【一句话总结】\n【讨论要点】（1. 2. 3.，每点写清楚具体内容和数字，不要空泛）\n【已经决定的事】\n【待办事项】（谁 / 做什么 / 截止时间，没有写“无”）\n【还没解决的问题】\n【关键词】',
+  deal:'【一句话总结】\n【双方立场】（我方 / 对方各自的要求）\n【价格、数量、交期、付款等关键条款】（原话里的数字全部保留）\n【已达成一致】\n【分歧和风险】\n【下一步行动】（谁 / 做什么 / 时间）',
+  interview:'【一句话总结】\n【问答要点】（问题 → 回答要点）\n【重要观点和原话】\n【需要追问或核实的地方】',
+  class:'【一句话总结】\n【知识点大纲】（分层列出）\n【重要定义和例子】\n【老师强调的重点 / 考点】\n【复习问题】（3～5 个）'};
+const SUM_FMT_OF=()=>'用简体中文，纯文本，不要 Markdown 符号。转写可能有同音错字，请结合上下文理解'+(terms()?'，以下专有名词以此为准：'+terms():'')+'。用户手动标了 ★ 的句子是重点，务必写进去。'+(cur.notes?'\n用户自己的笔记（优先参考）：\n'+cur.notes:'')+'\n格式：\n'+TPL[$('#tpl').value];
+const summarize=async(auto)=>{
+  if(summing||!cur.segs.length)return;const o=$('#sumOut');
+  const fresh=cur.segs.slice(cur.sumUpTo||0);if(auto&&!fresh.length)return;
+  summing=true;$('#sumNote').textContent='AI 正在总结…';
+  const rolling=auto&&cur.sum&&cur.sumUpTo>0;
+  const p=rolling?`你在实时整理一场会议的笔记。下面是之前的总结和新增的转写（可能混有中英韩日，可能有识别错误）。请合并成一份更新后的完整总结。${SUM_FMT_OF()}\n\n之前的总结：\n${cur.sum}\n\n新增转写：\n${fresh.map(s=>`[${fmt(s.t)}] ${s.star?'★':''}${who(s)}${s.text}`).join('\n')}`
+    :`下面是一段会议录音的转写（可能混有中英韩日，可能有识别错误）。请整理。${SUM_FMT_OF()}\n\n转写：\n${fullText(true)}`;
+  try{const t=await claude(p,M_SMART,2000,x=>{o.textContent=x});cur.sum=t;cur.sumUpTo=cur.segs.length;persist();
+    $('#sumNote').textContent='更新于 '+new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}
+  catch(e){$('#sumNote').textContent=aiErr(e);if(!cur.sum)o.textContent='还没有总结。'}
+  summing=false;lastSumAt=Date.now()};
+$('#sumBtn').addEventListener('click',()=>{if(!cur.segs.length){toast('还没有转写内容');return}cur.sumUpTo=0;summarize(false)});
+$('#cleanBtn').addEventListener('click',async()=>{const o=$('#sumOut');if(!cur.segs.length){toast('还没有转写内容');return}
+  o.textContent='AI 正在整理…';try{await claude(`把下面的录音转写整理成通顺的文字稿：修正明显的同音错字${terms()?'（专有名词以此为准：'+terms()+'）':''}，去掉“嗯、啊、那个”等口头语和重复，按话题分段，保留时间戳和【发言人】，不要改变原意，不要总结。用原来的语言输出。\n\n${cur.segs.map(s=>`[${fmt(s.t)}] ${who(s)}${s.text}`).join('\n')}`,M_SMART,8000,x=>{o.textContent=x})}catch(e){o.textContent=aiErr(e)}});
+$('#askBtn').addEventListener('click',async()=>{const o=$('#askOut'),q=$('#askQ').value.trim();if(!q){o.textContent='先输入问题。';return}if(!cur.segs.length){o.textContent='还没有转写内容。';return}
+  o.textContent='思考中…';try{await claude(`只根据下面的录音转写回答问题；转写里没有的就说“录音里没有提到”。用简体中文，简洁，引用相关时间戳。\n\n转写：\n${fullText(true)}\n\n问题：${q}`,M_SMART,800,x=>{o.textContent=x})}catch(e){o.textContent=aiErr(e)}});
+$('#askQ').addEventListener('keydown',e=>{if(e.key==='Enter')$('#askBtn').click()});
+
+/* ---------- transcript ---------- */
+const drawLangs=()=>{$('#langs').innerHTML=LANGS.map(l=>`<button data-l="${l.k}" aria-pressed="${cur.lang===l.k}">${l.n}</button>`).join('')};
+const draw=()=>{
+  const tx=$('#tx');const atBottom=tx.scrollHeight-tx.scrollTop-tx.clientHeight<60;
+  const re=query?new RegExp(esc(query).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'):null;
+  $('#tx').classList.toggle('notime',!$('#showT').checked);
+  const list=cur.segs.map((s,i)=>({s,i})).filter(o=>!query||(o.s.text+(o.s.tr||'')).toLowerCase().includes(query.toLowerCase()));
+  if(!list.length){tx.innerHTML=`<div class="empty">${cur.segs.length?'没有找到匹配的文字':'点上面的红色按钮开始说话，文字会实时出现在这里。<br>每句话带时间，可以修改、标记重点、插进笔记。'}</div>`;return}
+  tx.innerHTML=list.map(({s,i})=>{let t=esc(clean(s.text));if(re)t=t.replace(re,m=>`<mark>${m}</mark>`);const ln=LANGS.find(l=>l.k===s.lang);
+    return `<div class="seg${s.star?' star':''}" data-i="${i}"><div class="t">${fmt(s.t)}</div><div><button class="who${s.spk?'':' none'}" data-a="who" aria-label="切换发言人">${s.spk?esc(s.spk):'发言人'}</button><span class="tag">${esc(ln?ln.n:s.lang)}</span><span class="x" contenteditable="${!query}">${t}</span>${s.tr?`<div class="tr">${esc(s.tr)}</div>`:''}</div><div class="acts"><button data-a="star" aria-label="标记重点">${s.star?'★':'☆'}</button><button data-a="pin" aria-label="插入笔记">📌</button><button data-a="del" aria-label="删除">✕</button></div></div>`}).join('');
+  if(atBottom||want)tx.scrollTop=tx.scrollHeight};
+const elapsedNow=()=>cur.elapsed+(want&&runStart?Date.now()-runStart:0);
+const limitMs=()=>(+$('#limit').value)*60000;
+const showTime=()=>{$('#time').textContent=fmt(elapsedNow());const L=limitMs(),run=runStart?Date.now()-runStart:0;
+  $('#remain').textContent=want&&L?'· 本次还剩 '+fmt(Math.max(0,L-run)):'';
+  if(want&&L&&run>=L){stopRec();warn('已到单次最长时长，自动停止。点红色按钮可以继续录，会接在同一条记录后面。')}
+  if(want&&S.liveSum()&&S.key()&&Date.now()-lastSumAt>(+$('#sumEvery').value)*60000)summarize(true)};
+const loadSession=()=>{drawLangs();drawSpk();$('#title').value=cur.title||'';$('#notes').value=cur.notes||'';$('#sumOut').textContent=cur.sum||'还没有总结。';showTime();draw()};
+const warn=m=>{const w=$('#warn');w.textContent=m;w.style.display=m?'block':'none'};
+const setUI=()=>{$('#recBtn').classList.toggle('on',want);$('#recBtn').setAttribute('aria-label',want?'停止录音':'开始录音');
+  const st=$('#status');st.classList.toggle('live',want);const ln=LANGS.find(l=>l.k===cur.lang).n;
+  st.textContent=want?(live?'● 正在录音转写（'+ln+'）':'● 正在连接麦克风…（'+ln+'）'):'已停止 · 点红色按钮继续';
+  $('#aiState').textContent=S.key()&&(S.liveTr()||S.liveSum())?'· AI '+[S.liveTr()?'翻译':'',S.liveSum()?'总结':''].filter(Boolean).join('+')+'已开':''};
+
+const norm=s=>s.replace(/[\s，。,.!?！？、]/g,'');
+const addFinal=text=>{
+  text=(text||'').trim();if(!text)return;const last=cur.segs[cur.segs.length-1];
+  if(last&&Date.now()-lastFinalAt<8000&&norm(last.text).endsWith(norm(text)))return;
+  const cjk=/[　-鿿]$/;let s;
+  if(last&&Date.now()-lastFinalAt<1800&&last.text.length<160&&last.lang===cur.lang&&(last.spk||'')===spk){last.text+=(cjk.test(last.text)?'':' ')+text;s=last}
+  else{s={t:elapsedNow(),text,lang:cur.lang,star:false,spk};cur.segs.push(s)}
+  lastFinalAt=Date.now();translate(s);persist();draw()};
+
+/* ---------- speech engine ---------- */
+const wake=async()=>{try{if(want&&'wakeLock' in navigator&&document.visibilityState==='visible')lock=await navigator.wakeLock.request('screen')}catch(e){}};
+const startEngine=()=>{
+  rec=new R();rec.lang=LANGS.find(l=>l.k===cur.lang).c;rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=1;
+  const done=new Set();interim='';
+  rec.onstart=()=>{live=true;setUI()};
+  rec.onresult=e=>{let p='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal){if(!done.has(i)){done.add(i);addFinal(r[0].transcript)}}else p+=r[0].transcript}
+    interim=p;$('#partial').textContent=p?'… '+p:''};
+  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;warn('没有麦克风或语音识别权限。iPad：设置(Settings) → 일반(General) → 키보드(Keyboard) → 받아쓰기 활성화(Enable Dictation) 打开；再在 Safari 里允许麦克风。')}
+    else if(e.error==='language-not-supported'){want=false;warn('这个设备不支持当前语言的识别。')}};
+  rec.onend=()=>{live=false;if(interim){addFinal(interim);interim=''}$('#partial').textContent='';
+    if(want)setTimeout(()=>{if(want)try{startEngine()}catch(e){}},200);else finish();setUI()};
+  rec.start()};
+const finish=()=>{if(runStart){cur.elapsed+=Date.now()-runStart;runStart=0;persist()}clearInterval(tick);showTime();setUI();try{lock&&lock.release()}catch(e){}lock=null;
+  if(S.liveSum()&&S.key()&&cur.segs.length>(cur.sumUpTo||0))summarize(true)};
+const startRec=()=>{
+  if(!R){warn('这个浏览器不支持语音识别。请用 iPad 的 Safari，或电脑上的 Chrome / Edge 打开。');return}
+  warn('');want=true;runStart=Date.now();lastSumAt=Date.now();tick=setInterval(showTime,500);setUI();wake();
+  try{startEngine()}catch(e){want=false;finish();warn('启动失败，请再点一次。')}};
+const stopRec=()=>{want=false;if(rec)try{rec.stop()}catch(e){finish()}else finish();setUI()};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){wake();if(want&&!live)try{startEngine()}catch(e){}}});
+
+$('#recBtn').addEventListener('click',()=>{want?stopRec():startRec()});
+$('#langs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cur.lang=b.dataset.l;drawLangs();persist();
+  if(want&&rec){try{rec.stop()}catch(e){}toast('已切换到 '+b.textContent)}});
+$('#tx').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('.seg').dataset.i;const s=cur.segs[i];
+  if(b.dataset.a==='star')s.star=!s.star;
+  if(b.dataset.a==='who'){const L=['',...spkList()];s.spk=L[(L.indexOf(s.spk||'')+1)%L.length]}
+  if(b.dataset.a==='del')cur.segs.splice(i,1);
+  if(b.dataset.a==='pin'){const n=$('#notes');n.value+=(n.value&&!n.value.endsWith('\n')?'\n':'')+`[${fmt(s.t)}] ${s.text}\n`;cur.notes=n.value;toast('已插入笔记')}
+  persist();draw()});
+$('#tx').addEventListener('focusout',e=>{const x=e.target.closest('.x');if(!x||query)return;if($('#filler').checked&&x.textContent.trim()===clean(cur.segs[+x.closest('.seg').dataset.i].text))return;const i=+x.closest('.seg').dataset.i;const v=x.textContent.trim();
+  if(cur.segs[i]&&v!==cur.segs[i].text){cur.segs[i].text=v;cur.segs[i].tr='';translate(cur.segs[i]);persist()}});
+$('#q').addEventListener('input',e=>{query=e.target.value.trim();draw()});
+$('#notes').addEventListener('input',e=>{cur.notes=e.target.value;persist()});
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  document.querySelectorAll('#tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));
+  document.querySelectorAll('[data-p]').forEach(p=>p.hidden=p.dataset.p!==b.dataset.t)});
+
+/* ---------- export ---------- */
+const libs={};
+const loadLib=u=>libs[u]||(libs[u]=new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=()=>{delete libs[u];no(new Error('lib'))};document.head.appendChild(s)}));
+const CDN='https://cdnjs.cloudflare.com/ajax/libs/';
+const title=()=>(cur.title?cur.title+' · ':'听记 ')+new Date(cur.created).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+const base=()=>(cur.title?cur.title.replace(/[\\/:*?"<>|\s]+/g,'_').slice(0,40)+'_':'听记_')+(d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}_${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}`)(new Date(cur.created));
+const langName=k=>(LANGS.find(l=>l.k===k)||{n:k}).n;
+const text={
+  txt:()=>`${title()}\n时长 ${fmt(cur.elapsed)}\n\n${cur.sum?'=== AI 总结 ===\n'+cur.sum+'\n\n':''}=== 转写 ===\n${cur.segs.map(s=>`[${fmt(s.t)}] ${s.star?'★ ':''}${who(s)}${clean(s.text)}${s.tr?'\n           → '+s.tr:''}`).join('\n')}\n\n=== 笔记 ===\n${cur.notes||'（无）'}\n`,
+  md:()=>`# ${title()}\n\n时长 ${fmt(cur.elapsed)}\n\n${cur.sum?'## AI 总结\n\n'+cur.sum+'\n\n':''}## 转写\n\n${cur.segs.map(s=>`- **${fmt(s.t)}** ${s.star?'⭐ ':''}${who(s)}${clean(s.text)}${s.tr?`\n  - _${s.tr}_`:''}`).join('\n')}\n\n## 笔记\n\n${cur.notes||'（无）'}\n`,
+  srt:()=>cur.segs.map((s,i)=>{const end=cur.segs[i+1]?cur.segs[i+1].t:s.t+4000;return `${i+1}\n${srtT(s.t)} --> ${srtT(Math.max(end,s.t+1000))}\n${who(s)}${clean(s.text)}${s.tr?'\n'+s.tr:''}\n`}).join('\n'),
+  csv:()=>{const q=v=>'"'+String(v).replace(/"/g,'""')+'"';return '﻿'+[['时间','发言人','语言','内容','翻译','重点'],...cur.segs.map(s=>[fmt(s.t),s.spk||'',langName(s.lang),clean(s.text),s.tr||'',s.star?'★':''])].map(r=>r.map(q).join(',')).join('\r\n')}
+};
+const makeXlsx=async()=>{await loadLib(CDN+'xlsx/0.18.5/xlsx.full.min.js');const X=window.XLSX,wb=X.utils.book_new();
+  const t=X.utils.aoa_to_sheet([['时间','发言人','语言','内容','翻译','重点'],...cur.segs.map(s=>[fmt(s.t),s.spk||'',langName(s.lang),clean(s.text),s.tr||'',s.star?'★':''])]);t['!cols']=[{wch:10},{wch:8},{wch:9},{wch:70},{wch:60},{wch:6}];
+  X.utils.book_append_sheet(wb,t,'转写');
+  const sum=X.utils.aoa_to_sheet([[title()],['时长',fmt(cur.elapsed)],[],...(cur.sum||'（还没有 AI 总结）').split('\n').map(l=>[l])]);sum['!cols']=[{wch:90}];X.utils.book_append_sheet(wb,sum,'AI总结');
+  const n=X.utils.aoa_to_sheet((cur.notes||'（无）').split('\n').map(l=>[l]));n['!cols']=[{wch:90}];X.utils.book_append_sheet(wb,n,'笔记');
+  return new Blob([X.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})};
+const buildPages=()=>{
+  const st=$('#pdfStage');st.innerHTML='';let pg;
+  const newPg=()=>{pg=document.createElement('div');pg.className='pg';st.appendChild(pg)};
+  const add=html=>{const w=document.createElement('div');w.innerHTML=html;pg.appendChild(w);if(pg.scrollHeight>pg.clientHeight&&pg.children.length>1){pg.removeChild(w);newPg();pg.appendChild(w)}};
+  newPg();add(`<h1>${esc(title())}</h1><div class="m">时长 ${fmt(cur.elapsed)} · ${cur.segs.length} 句 · 语言：${esc([...new Set(cur.segs.map(s=>langName(s.lang)))].join('、')||'—')}</div>`);
+  if(cur.sum){add('<h3>AI 总结</h3>');cur.sum.split('\n').forEach(l=>add(`<p>${esc(l)||'&nbsp;'}</p>`))}
+  if(cur.notes){add('<h3>我的笔记</h3>');cur.notes.split('\n').forEach(l=>add(`<p>${esc(l)||'&nbsp;'}</p>`))}
+  add('<h3>转写全文</h3>');cur.segs.forEach(s=>add(`<div class="r${s.star?' s':''}"><i>${fmt(s.t)}</i><div>${s.spk?`<b>${esc(s.spk)}：</b>`:''}${esc(clean(s.text))}${s.tr?`<em>${esc(s.tr)}</em>`:''}</div></div>`));
+  return [...st.children]};
+const renderPages=async(onlyFirst)=>{await loadLib(CDN+'html2canvas/1.4.1/html2canvas.min.js');const pages=buildPages();const out=[];
+  for(const p of (onlyFirst?pages.slice(0,1):pages))out.push(await html2canvas(p,{scale:2,backgroundColor:'#ffffff',logging:false}));
+  $('#pdfStage').innerHTML='';return out};
+const makePdf=async()=>{await loadLib(CDN+'jspdf/2.5.1/jspdf.umd.min.js');const cs=await renderPages(false);const doc=new window.jspdf.jsPDF({unit:'pt',format:'a4'});
+  cs.forEach((c,i)=>{if(i)doc.addPage();doc.addImage(c.toDataURL('image/jpeg',0.9),'JPEG',0,0,595.28,841.89)});return doc.output('blob')};
+const makePng=async()=>{const [c]=await renderPages(true);return await new Promise(r=>c.toBlob(r,'image/png'))};
+const MIME={txt:'text/plain',md:'text/markdown',srt:'application/x-subrip',csv:'text/csv'};
+const makeFile=async f=>{let blob;
+  if(f==='xlsx')blob=await makeXlsx();else if(f==='pdf')blob=await makePdf();else if(f==='png')blob=await makePng();
+  else blob=new Blob([text[f]()],{type:MIME[f]+';charset=utf-8'});
+  return new File([blob],`${base()}${f==='png'?'_总结':''}.${f}`,{type:blob.type})};
+let readyFiles=[];
+const drawReady=()=>{$('#ready').innerHTML=(readyFiles.length>1&&navigator.canShare&&navigator.canShare({files:readyFiles})?'<button class="pri" data-shareall>一起分享全部文件</button>':'')+
+  readyFiles.map((f,i)=>`<div class="file"><b>${esc(f.name)}</b>${navigator.canShare&&navigator.canShare({files:[f]})?`<button class="pri" data-share="${i}">分享到 App</button>`:''}<button data-dl="${i}">下载</button></div>`).join('')};
+const dl=f=>{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)};
+const share=files=>navigator.share({files,title:title()}).catch(e=>{if(e.name!=='AbortError')toast('分享失败，可以点“下载”')});
+$('#fmt').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(!cur.segs.length){toast('还没有内容');return}
+  const list=b.dataset.f==='all'?['pdf','xlsx','png','csv','md','txt','srt']:[b.dataset.f];b.disabled=true;const old=b.innerHTML;b.querySelector('b').textContent='生成中…';
+  try{for(const f of list){const file=await makeFile(f);readyFiles=readyFiles.filter(x=>x.name!==file.name);readyFiles.unshift(file)}drawReady();toast('已生成，点“分享到 App”或“下载”')}
+  catch(err){toast(err.message==='lib'?'需要联网才能生成这个格式':'生成失败，请再试一次')}
+  b.disabled=false;b.innerHTML=old});
+$('#ready').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.share)share([readyFiles[+b.dataset.share]]);if(b.dataset.dl)dl(readyFiles[+b.dataset.dl]);if('shareall' in b.dataset)share(readyFiles)});
+
+/* ---------- misc ---------- */
+const copy=async t=>{try{await navigator.clipboard.writeText(t);return true}catch(e){const x=document.createElement('textarea');x.value=t;document.body.appendChild(x);x.select();const ok=document.execCommand('copy');x.remove();return ok}};
+$('#clLink').addEventListener('click',e=>{if(!cur.segs.length){e.preventDefault();toast('还没有内容');return}copy(text.txt());toast('已复制，在 Claude 页面点「导入转写」粘贴即可')});
+$('#cpBtn').addEventListener('click',async()=>toast(await copy(fullText(true))?'已复制全文':'复制失败'));
+const open=id=>$(id).classList.add('open');
+document.querySelectorAll('.drawer').forEach(d=>d.addEventListener('click',e=>{if(e.target===d||e.target.closest('[data-close]'))d.classList.remove('open')}));
+$('#expBtn').addEventListener('click',()=>{readyFiles=[];drawReady();open('#eDrawer')});
+$('#setBtn').addEventListener('click',()=>open('#sDrawer'));
+$('#sDrawer').addEventListener('click',()=>setTimeout(setUI,0));
+$('#newBtn').addEventListener('click',()=>{if(want)stopRec();if(!cur.segs.length&&!cur.notes){toast('当前就是新记录');return}cur=newSession();sessions.unshift(cur);persist();loadSession();toast('已新建记录')});
+$('#clrBtn').addEventListener('click',()=>{const b=$('#clrBtn');if(b.dataset.c){cur.segs=[];cur.notes='';cur.sum='';cur.sumUpTo=0;cur.elapsed=0;persist();loadSession();b.textContent='清空本条';delete b.dataset.c;return}
+  b.dataset.c=1;b.textContent='再点一次确认清空';setTimeout(()=>{b.textContent='清空本条';delete b.dataset.c},3000)});
+const drawHist=()=>{$('#hist').innerHTML=sessions.map((s,i)=>`<button data-i="${i}"><b>${esc(s.title||new Date(s.created).toLocaleString('zh-CN'))}${s===cur?' · 当前':''}</b><span>${s.title?esc(new Date(s.created).toLocaleString('zh-CN'))+' · ':''}${esc((s.segs[0]?s.segs[0].text:'（空）').slice(0,30))} · ${s.segs.length} 句 · ${fmt(s.elapsed||0)}</span></button>`).join('')};
+$('#histBtn').addEventListener('click',()=>{drawHist();open('#hDrawer')});
+$('#hist').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(want)stopRec();cur=sessions[+b.dataset.i];loadSession();$('#hDrawer').classList.remove('open')});
+window.addEventListener('beforeunload',e=>{if(want){e.preventDefault();e.returnValue=''}});
+loadSession();setUI();
+if(!R)warn('这个浏览器不支持语音识别。请用 iPad 的 Safari，或电脑上的 Chrome / Edge 打开。');
+}
+</script>
+</body>
+</html>
