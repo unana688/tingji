@@ -102,6 +102,15 @@ textarea{width:100%;min-height:240px;border:1px solid var(--line);border-radius:
 .ph .mini input{flex:none;min-width:0;width:18px;height:18px;padding:0;vertical-align:middle}
 @media(max-width:600px){.opts{justify-content:center}}
 textarea.small{min-height:90px}
+.eng{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.eng button{border-radius:999px;padding:0 14px;min-height:40px}
+.eng button[aria-pressed=true]{background:var(--teal);color:#fff;border-color:var(--teal)}
+.autolang{margin-top:12px;color:var(--teal);font-weight:700;font-size:15px}
+.player{display:none;padding:8px 14px;border-bottom:1px solid var(--line)}
+.player audio{width:100%;height:40px}
+.seg .t.jump{color:var(--teal);cursor:pointer;text-decoration:underline dotted}
+.prog{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:8px;display:none}
+.prog i{display:block;height:100%;width:0;background:var(--teal);transition:width .3s}
 .fmt{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
 .fmt button{height:auto;padding:10px 12px;text-align:left}
 .fmt b{display:block}.fmt span{font-size:12px;color:var(--mute)}
@@ -129,6 +138,7 @@ textarea.small{min-height:90px}
   <header>
     <h1>听记<small>边录边转文字 · 中 / 英 / 韩 / 日</small></h1>
     <span class="sp"></span>
+    <button id="impBtn">导入录音 / 视频</button><input type="file" id="impFile" accept="audio/*,video/*,.m4a,.mp3,.wav,.mp4,.mov,.aac,.webm,.ogg" hidden>
     <button id="newBtn">＋ 新记录</button>
     <button id="histBtn">历史</button>
     <button id="setBtn">AI 设置</button>
@@ -140,7 +150,9 @@ textarea.small{min-height:90px}
     <div>
       <div class="time" id="time">00:00:00</div>
       <div class="status" id="status">选好语言，点红色按钮开始</div>
+      <div class="eng" id="eng"><button data-e="free">免费识别（单一语言）</button><button data-e="ai">AI 识别（中英韩日混合）</button></div>
       <div class="langs" id="langs"></div>
+      <div class="autolang" id="autolang" hidden>自动识别：中文 · English · 한국어 · 日本語，混着说也可以；剧、视频、录音放出来的声音也能识别</div>
       <div class="opts">单次最长
         <select id="limit" aria-label="单次最长时长"><option value="60">1 小时</option><option value="120" selected>2 小时</option><option value="180">3 小时</option><option value="0">不限</option></select>
         <span id="remain"></span><span id="aiState"></span>
@@ -148,6 +160,8 @@ textarea.small{min-height:90px}
       <div class="opts">发言人 <div class="spk" id="spk"></div><button id="markBtn">⭐ 标记刚才这句</button></div>
       <div class="partial" id="partial"></div>
       <div class="warn" id="warn"></div>
+      <div class="prog" id="prog"><i></i></div>
+      <div class="note" id="diag" style="margin-top:6px"></div>
     </div>
   </section>
 
@@ -158,6 +172,7 @@ textarea.small{min-height:90px}
         <input id="q" type="search" placeholder="搜索文字…" aria-label="搜索">
         <div class="mini"><label><input type="checkbox" id="showT" checked> 时间</label><label><input type="checkbox" id="filler"> 去掉“嗯、啊、呃”</label></div>
       </div>
+      <div class="player" id="player"><audio id="audio" controls preload="metadata"></audio><div class="note">点文字前面的时间，就能跳到那一段录音</div></div>
       <div class="tx" id="tx"></div>
     </section>
     <section class="panel">
@@ -208,6 +223,7 @@ textarea.small{min-height:90px}
     <button data-f="md"><b>Markdown</b><span>Notion · Obsidian</span></button>
     <button data-f="txt"><b>纯文本 TXT</b><span>任何设备都能打开</span></button>
     <button data-f="srt"><b>字幕 SRT</b><span>视频字幕</span></button>
+    <button data-f="audio"><b>录音文件</b><span>保存这条记录的原始录音</span></button>
     <button data-f="all"><b>全部生成</b><span>一次生成以上所有格式</span></button>
   </div>
   <div class="ready" id="ready"></div>
@@ -216,6 +232,10 @@ textarea.small{min-height:90px}
 <div class="drawer" id="sDrawer"><div class="in">
   <div class="row"><h2 style="margin:0;font-size:20px;flex:1">AI 设置</h2><button data-close>关闭</button></div>
   <div class="note" style="margin-top:6px">不填密钥也行：录完点「用会员 AI 总结（免费）」。密钥只在开会时要“实时翻译 / 自动总结”才需要（按用量付费）。密钥只保存在这台设备上，不会写进网页文件。</div>
+  <label class="fld">OpenAI API 密钥（AI 识别用：多语言混合、导入录音、识别剧和视频的声音）<input id="oaKey" type="password" placeholder="sk-…" autocomplete="off"></label>
+  <div class="note">在 platform.openai.com 注册 → API keys → Create new secret key 获取，按用量付费（大约每分钟 0.0045 美元）。建议设一个每月消费上限。</div>
+  <div class="row" style="margin-top:8px"><button id="oaTest">测试 OpenAI 密钥</button><span class="note" id="oaOut"></span></div>
+  <hr style="border:0;border-top:1px solid var(--line);margin:16px 0 4px">
   <label class="fld">Claude API 密钥<input id="key" type="password" placeholder="sk-ant-…" autocomplete="off"></label>
   <div class="note">在 console.anthropic.com 注册 → API Keys → Create Key 获取。建议在那里设一个每月消费上限。</div>
   <label class="chk"><input type="checkbox" id="liveTr"> 实时翻译每一句</label>
@@ -327,7 +347,7 @@ const draw=()=>{
   const list=cur.segs.map((s,i)=>({s,i})).filter(o=>!query||(o.s.text+(o.s.tr||'')).toLowerCase().includes(query.toLowerCase()));
   if(!list.length){tx.innerHTML=`<div class="empty">${cur.segs.length?'没有找到匹配的文字':'点上面的红色按钮开始说话，文字会实时出现在这里。<br>每句话带时间，可以修改、标记重点、插进笔记。'}</div>`;return}
   tx.innerHTML=list.map(({s,i})=>{let t=esc(clean(s.text));if(re)t=t.replace(re,m=>`<mark>${m}</mark>`);const ln=LANGS.find(l=>l.k===s.lang);
-    return `<div class="seg${s.star?' star':''}" data-i="${i}"><div class="t">${fmt(s.t)}</div><div><button class="who${s.spk?'':' none'}" data-a="who" aria-label="切换发言人">${s.spk?esc(s.spk):'发言人'}</button><span class="tag">${esc(ln?ln.n:s.lang)}</span><span class="x" contenteditable="${!query}">${t}</span>${s.tr?`<div class="tr">${esc(s.tr)}</div>`:''}</div><div class="acts"><button data-a="star" aria-label="标记重点">${s.star?'★':'☆'}</button><button data-a="pin" aria-label="插入笔记">📌</button><button data-a="del" aria-label="删除">✕</button></div></div>`}).join('');
+    return `<div class="seg${s.star?' star':''}" data-i="${i}"><div class="t${cur.clips&&cur.clips.length?' jump':''}" data-a="jump">${fmt(s.t)}</div><div><button class="who${s.spk?'':' none'}" data-a="who" aria-label="切换发言人">${s.spk?esc(s.spk):'发言人'}</button><span class="tag">${esc(ln?ln.n:s.lang)}</span><span class="x" contenteditable="${!query}">${t}</span>${s.tr?`<div class="tr">${esc(s.tr)}</div>`:''}</div><div class="acts"><button data-a="star" aria-label="标记重点">${s.star?'★':'☆'}</button><button data-a="pin" aria-label="插入笔记">📌</button><button data-a="del" aria-label="删除">✕</button></div></div>`}).join('');
   if(atBottom||want)tx.scrollTop=tx.scrollHeight};
 const elapsedNow=()=>cur.elapsed+(want&&runStart?Date.now()-runStart:0);
 const limitMs=()=>(+$('#limit').value)*60000;
@@ -335,10 +355,10 @@ const showTime=()=>{$('#time').textContent=fmt(elapsedNow());const L=limitMs(),r
   $('#remain').textContent=want&&L?'· 本次还剩 '+fmt(Math.max(0,L-run)):'';
   if(want&&L&&run>=L){stopRec();warn('已到单次最长时长，自动停止。点红色按钮可以继续录，会接在同一条记录后面。')}
   if(want&&S.liveSum()&&S.key()&&Date.now()-lastSumAt>(+$('#sumEvery').value)*60000)summarize(true)};
-const loadSession=()=>{drawLangs();drawSpk();$('#title').value=cur.title||'';$('#notes').value=cur.notes||'';$('#sumOut').textContent=cur.sum||'还没有总结。';showTime();draw()};
+const loadSession=()=>{drawLangs();drawSpk();curClipId='';$('#audio').removeAttribute('src');showPlayer();$('#title').value=cur.title||'';$('#notes').value=cur.notes||'';$('#sumOut').textContent=cur.sum||'还没有总结。';showTime();draw()};
 const warn=m=>{const w=$('#warn');w.textContent=m;w.style.display=m?'block':'none'};
 const setUI=()=>{$('#recBtn').classList.toggle('on',want);$('#recBtn').setAttribute('aria-label',want?'停止录音':'开始录音');
-  const st=$('#status');st.classList.toggle('live',want);const ln=LANGS.find(l=>l.k===cur.lang).n;
+  const st=$('#status');st.classList.toggle('live',want);const ln=engine==='ai'?'AI 自动识别多语言':LANGS.find(l=>l.k===cur.lang).n;
   st.textContent=want?(live?'● 正在录音转写（'+ln+'）':'● 正在连接麦克风…（'+ln+'）'):'已停止 · 点红色按钮继续';
   $('#aiState').textContent=S.key()&&(S.liveTr()||S.liveSum())?'· AI '+[S.liveTr()?'翻译':'',S.liveSum()?'总结':''].filter(Boolean).join('+')+'已开':''};
 
@@ -353,30 +373,145 @@ const addFinal=text=>{
 
 /* ---------- speech engine ---------- */
 const wake=async()=>{try{if(want&&'wakeLock' in navigator&&document.visibilityState==='visible')lock=await navigator.wakeLock.request('screen')}catch(e){}};
+const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let diag={restarts:0,err:'',heard:0};
+const showDiag=()=>{$('#diag').textContent=want?`引擎：${IOS?'iPad/iPhone 模式':'标准模式'} · 重新连接 ${diag.restarts} 次 · 收到 ${diag.heard} 次结果${diag.err?' · 最后错误：'+diag.err:''}`:''};
 const startEngine=()=>{
-  rec=new R();rec.lang=LANGS.find(l=>l.k===cur.lang).c;rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=1;
-  const done=new Set();interim='';
-  rec.onstart=()=>{live=true;setUI()};
-  rec.onresult=e=>{let p='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal){if(!done.has(i)){done.add(i);addFinal(r[0].transcript)}}else p+=r[0].transcript}
-    interim=p;$('#partial').textContent=p?'… '+p:''};
-  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;warn('没有麦克风或语音识别权限。iPad：设置(Settings) → 일반(General) → 키보드(Keyboard) → 받아쓰기 활성화(Enable Dictation) 打开；再在 Safari 里允许麦克风。')}
-    else if(e.error==='language-not-supported'){want=false;warn('这个设备不支持当前语言的识别。')}};
+  rec=new R();rec.lang=LANGS.find(l=>l.k===cur.lang).c;
+  rec.continuous=!IOS;rec.interimResults=true;rec.maxAlternatives=1;
+  let committed='';interim='';
+  rec.onstart=()=>{live=true;setUI();showDiag()};
+  rec.onresult=e=>{diag.heard++;let fin='',p='';
+    for(let i=0;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)fin+=r[0].transcript;else p+=r[0].transcript}
+    if(fin&&fin!==committed){
+      if(fin.startsWith(committed))addFinal(fin.slice(committed.length));
+      else if(!committed.startsWith(fin))addFinal(fin);
+      committed=fin}
+    interim=p;$('#partial').textContent=p?'… '+p:'';showDiag()};
+  rec.onerror=e=>{diag.err=e.error;showDiag();
+    if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;warn('没有麦克风或语音识别权限。iPad：设置(Settings) → 일반(General) → 키보드(Keyboard) → 받아쓰기 활성화(Enable Dictation) 打开；再在 Safari 里允许麦克风。')}
+    else if(e.error==='language-not-supported'){want=false;warn('这台设备没有这个语言的听写。iPad：设置 → 일반 → 키보드 → 키보드 → 새로운 키보드 추가，加上对应语言的键盘（中文选「简体中文 拼音」）。')}};
   rec.onend=()=>{live=false;if(interim){addFinal(interim);interim=''}$('#partial').textContent='';
-    if(want)setTimeout(()=>{if(want)try{startEngine()}catch(e){}},200);else finish();setUI()};
+    if(want){diag.restarts++;showDiag();setTimeout(()=>{if(want)try{startEngine()}catch(x){diag.err=String(x.message||x);showDiag()}},IOS?60:200)}else finish();setUI()};
   rec.start()};
 const finish=()=>{if(runStart){cur.elapsed+=Date.now()-runStart;runStart=0;persist()}clearInterval(tick);showTime();setUI();try{lock&&lock.release()}catch(e){}lock=null;
   if(S.liveSum()&&S.key()&&cur.segs.length>(cur.sumUpTo||0))summarize(true)};
+/* ---------- AI engine (OpenAI) ---------- */
+const oaKey=()=>$('#oaKey').value.trim();
+$('#oaKey').value=ls.get('tj.oaKey','');
+$('#oaKey').addEventListener('change',e=>{ls.set('tj.oaKey',e.target.value.trim());if(e.target.value.trim()&&engine==='free')setEngine('ai')});
+let engine=ls.get('tj.engine',ls.get('tj.oaKey','')?'ai':'free');
+const setEngine=e=>{engine=e;ls.set('tj.engine',e);document.querySelectorAll('#eng button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.e===e));
+  $('#langs').hidden=e==='ai';$('#autolang').hidden=e!=='ai';setUI()};
+$('#eng').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||want)return;if(b.dataset.e==='ai'&&!oaKey()){toast('先在「AI 设置」里填 OpenAI 密钥');open('#sDrawer');return}setEngine(b.dataset.e)});
+const oaModel=()=>ls.get('tj.oaModel','gpt-transcribe');
+const oaErr=m=>/incorrect api key|invalid_api_key|401/i.test(m)?'OpenAI 密钥不对，请检查。':/quota|billing|insufficient/i.test(m)?'OpenAI 账户余额不足，请到 platform.openai.com 充值。':/fetch|network|load failed/i.test(m)?'网络连接失败。':'识别出错：'+m;
+const transcribe=async(blob,name,prompt)=>{
+  for(let attempt=0;attempt<3;attempt++){
+    const fd=new FormData();fd.append('file',blob,name);fd.append('model',oaModel());if(prompt)fd.append('prompt',prompt.slice(-600));
+    let res;try{res=await fetch('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+oaKey()},body:fd})}
+    catch(e){if(attempt<2){await new Promise(r=>setTimeout(r,1500*(attempt+1)));continue}throw e}
+    if(res.ok){const j=await res.json();return (j.text||'').trim()}
+    let m=String(res.status);try{m=(await res.json()).error.message||m}catch(e){}
+    if(/model/i.test(m)&&oaModel()!=='gpt-4o-transcribe'){ls.set('tj.oaModel','gpt-4o-transcribe');continue}
+    if((res.status===429||res.status>=500)&&attempt<2&&!/quota/i.test(m)){await new Promise(r=>setTimeout(r,2000*(attempt+1)));continue}
+    throw new Error(m)}
+  return ''};
+$('#oaTest').addEventListener('click',async()=>{ls.set('tj.oaKey',oaKey());$('#oaOut').textContent='测试中…';
+  try{const r=await fetch('https://api.openai.com/v1/models',{headers:{Authorization:'Bearer '+oaKey()}});if(!r.ok){let m=r.status;try{m=(await r.json()).error.message}catch(e){}throw new Error(String(m))}$('#oaOut').textContent='✓ 密钥可用'}
+  catch(e){$('#oaOut').textContent=oaErr(e.message)}});
+const detect=t=>{const n=re=>(t.match(re)||[]).length;const ko=n(/[가-힯]/g),ja=n(/[぀-ヿ]/g),zh=n(/[一-鿿]/g),en=n(/[A-Za-z]+/g)*2;
+  if(ja&&ja*3>=zh)return 'ja';const m=Math.max(ko,zh,en);return m===0?cur.lang:m===ko?'ko':m===zh?'zh':'en'};
+const JUNK=/^(谢谢观看|謝謝觀看|字幕由.*|请不吝点赞.*|Thank you for watching\.?|Thanks for watching!?|구독과 좋아요.*|ご視聴ありがとうございました。?|\.+|…+)$/i;
+const addAISeg=(text,t)=>{text=(text||'').trim();if(!text||JUNK.test(text))return;
+  const s={t,text,lang:detect(text),star:false,spk};cur.segs.push(s);cur.segs.sort((a,b)=>a.t-b.t);translate(s);persist();draw()};
+const ctxPrompt=()=>{const tm=terms();const tail=cur.segs.slice(-3).map(s=>s.text).join(' ');return (tm?'专有名词：'+tm+'。':'')+tail};
+
+/* audio storage (IndexedDB) */
+const idb=(()=>{let dp;const op=()=>dp||(dp=new Promise((ok,no)=>{const r=indexedDB.open('tingji',1);r.onupgradeneeded=()=>r.result.createObjectStore('audio');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}));
+  const tx=(m,f)=>op().then(db=>new Promise((ok,no)=>{const t=db.transaction('audio',m);const q=f(t.objectStore('audio'));t.oncomplete=()=>ok(q&&q.result);t.onerror=()=>no(t.error)}));
+  return {put:(k,v)=>tx('readwrite',s=>s.put(v,k)),get:k=>tx('readonly',s=>s.get(k)),del:k=>tx('readwrite',s=>s.delete(k))}})();
+let curClipUrl='',curClipId='';
+const showPlayer=()=>{const has=cur.clips&&cur.clips.length;$('#player').style.display=has?'block':'none';
+  if(has&&curClipId!==cur.clips[0].id)loadClip(cur.clips[0])};
+const loadClip=async c=>{try{const b=await idb.get(c.id);if(!b)return false;if(curClipUrl)URL.revokeObjectURL(curClipUrl);curClipUrl=URL.createObjectURL(b);curClipId=c.id;$('#audio').src=curClipUrl;return true}catch(e){return false}};
+const seekTo=async t=>{if(!cur.clips||!cur.clips.length)return;const c=[...cur.clips].reverse().find(c=>c.offset<=t)||cur.clips[0];
+  if(curClipId!==c.id&&!(await loadClip(c))){toast('这段录音找不到了');return}
+  const a=$('#audio');const go=()=>{a.currentTime=Math.max(0,(t-c.offset)/1000-0.5);a.play().catch(()=>{})};a.readyState>=1?go():a.addEventListener('loadedmetadata',go,{once:true})};
+
+/* live AI recording */
+let ai=null,aiQ=Promise.resolve(),aiPending=0;
+const pickMime=()=>['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/aac'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))||'';
+const extOf=m=>/mp4|aac/.test(m)?'m4a':/ogg/.test(m)?'ogg':'webm';
+const showAIDiag=()=>{$('#diag').textContent=want||aiPending?`AI 识别 · 等待识别 ${aiPending} 段${diag.err?' · 最后错误：'+diag.err:''}`:''};
+const enqueue=(blob,t)=>{if(blob.size<2000)return;aiPending++;showAIDiag();const prompt=ctxPrompt();
+  aiQ=aiQ.then(()=>transcribe(blob,'chunk.'+extOf(blob.type),prompt).then(x=>addAISeg(x,t)).catch(e=>{diag.err=oaErr(e.message);warn(diag.err)})).finally(()=>{aiPending--;showAIDiag()})};
+const newChunk=()=>{const c={parts:[],t:elapsedNow(),start:Date.now(),voiced:false};const r=new MediaRecorder(ai.stream,ai.mime?{mimeType:ai.mime}:{});
+  r.ondataavailable=e=>{if(e.data&&e.data.size)c.parts.push(e.data)};r.onstop=()=>{if(c.voiced)enqueue(new Blob(c.parts,{type:r.mimeType||ai.mime||'audio/mp4'}),c.t)};c.rec=r;r.start();ai.chunk=c};
+const cutChunk=()=>{const c=ai.chunk;try{c.rec.stop()}catch(e){}if(want)newChunk()};
+const startAI=async()=>{
+  if(!navigator.mediaDevices||!window.MediaRecorder){throw new Error('这个浏览器不支持录音')}
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:true}});
+  const AC=window.AudioContext||window.webkitAudioContext;const ctx=new AC();try{await ctx.resume()}catch(e){}
+  const an=ctx.createAnalyser();an.fftSize=2048;ctx.createMediaStreamSource(stream).connect(an);
+  const mime=pickMime();const full=new MediaRecorder(stream,mime?{mimeType:mime}:{});const fullParts=[];
+  full.ondataavailable=e=>{if(e.data&&e.data.size)fullParts.push(e.data)};full.start(1000);
+  const clip={id:'c'+Date.now(),offset:elapsedNow()};
+  ai={stream,ctx,an,mime,full,fullParts,clip,floor:0.004,lastVoice:0,buf:new Float32Array(an.fftSize)};live=true;newChunk();
+  ai.loop=setInterval(()=>{if(!ai)return;an.getFloatTimeDomainData(ai.buf);let s=0;for(const v of ai.buf)s+=v*v;const rms=Math.sqrt(s/ai.buf.length);
+    ai.floor=rms<ai.floor?rms*0.3+ai.floor*0.7:ai.floor*0.995+rms*0.005;const thr=Math.max(0.008,ai.floor*2.5);const now=Date.now();
+    if(rms>thr){ai.lastVoice=now;ai.chunk.voiced=true}
+    const dur=now-ai.chunk.start;if((dur>4000&&ai.chunk.voiced&&now-ai.lastVoice>700)||dur>15000)cutChunk()},100);
+  setUI();showAIDiag()};
+const stopAI=()=>{if(!ai)return finish();const a=ai;clearInterval(a.loop);try{a.chunk.rec.stop()}catch(e){}
+  a.full.onstop=async()=>{const blob=new Blob(a.fullParts,{type:a.full.mimeType||a.mime||'audio/mp4'});a.stream.getTracks().forEach(t=>t.stop());try{a.ctx.close()}catch(e){}
+    if(blob.size>2000){try{await idb.put(a.clip.id,blob);cur.clips=(cur.clips||[]).concat([{...a.clip,type:blob.type}]);persist();showPlayer()}catch(e){toast('录音保存失败（存储空间不足？）')}}};
+  try{a.full.stop()}catch(e){}ai=null;live=false;finish();aiQ.then(()=>{showAIDiag();if(S.liveSum()&&S.key())summarize(true)})};
+
+/* import audio / video file */
+const wav=(f32,rate)=>{const b=new ArrayBuffer(44+f32.length*2),v=new DataView(b);const w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
+  w(0,'RIFF');v.setUint32(4,36+f32.length*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,f32.length*2,true);
+  for(let i=0;i<f32.length;i++){const s=Math.max(-1,Math.min(1,f32[i]));v.setInt16(44+i*2,s<0?s*0x8000:s*0x7fff,true)}return new Blob([b],{type:'audio/wav'})};
+const prog=x=>{const p=$('#prog');p.style.display=x==null?'none':'block';if(x!=null)p.firstElementChild.style.width=Math.round(x*100)+'%'};
+$('#impBtn').addEventListener('click',()=>{if(want){toast('先停止录音');return}if(!oaKey()){toast('导入录音需要 OpenAI 密钥，先在「AI 设置」里填写');open('#sDrawer');return}$('#impFile').click()});
+$('#impFile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  cur=newSession();cur.title=f.name.replace(/\.[^.]+$/,'');sessions.unshift(cur);loadSession();warn('');
+  const st=$('#status');st.textContent='正在读取文件…';prog(0.02);
+  let ac,data,rate;
+  try{const AC=window.AudioContext||window.webkitAudioContext;try{ac=new AC({sampleRate:16000})}catch(x){ac=new AC()}
+    const ab=await f.arrayBuffer();const buf=await new Promise((ok,no)=>{const p=ac.decodeAudioData(ab,ok,no);if(p&&p.then)p.then(ok,no)});
+    rate=buf.sampleRate;data=buf.getChannelData(0);if(buf.numberOfChannels>1){const r2=buf.getChannelData(1);const m=new Float32Array(data.length);for(let i=0;i<m.length;i++)m[i]=(data[i]+r2[i])/2;data=m}
+    try{ac.close()}catch(x){}}
+  catch(err){prog(null);st.textContent='已停止';warn('读不了这个文件。请换成 m4a、mp3、wav 或 mp4 格式再试；文件太长（超过 1 小时）的话，iPad 内存可能不够，可以先剪成几段。');return}
+  try{const id='c'+Date.now();await idb.put(id,f);cur.clips=[{id,offset:0,type:f.type}];showPlayer()}catch(x){}
+  const total=data.length/rate;cur.elapsed=Math.round(total*1000);persist();showTime();
+  const win=Math.round(rate*0.1),cuts=[];let s=0;
+  while(s<data.length){let end=Math.min(data.length,s+rate*30);
+    if(end<data.length){let best=end,bv=1e9;for(let p=s+rate*18;p+win<end;p+=win){let e2=0;for(let i=p;i<p+win;i+=4)e2+=data[i]*data[i];if(e2<bv){bv=e2;best=p+win/2}}end=Math.round(best)}
+    cuts.push([s,end]);s=end}
+  const todo=cuts.map(([a,b],i)=>{let e2=0;for(let k=a;k<b;k+=8)e2+=data[k]*data[k];return {i,a,b,silent:Math.sqrt(e2/((b-a)/8))<0.003}}).filter(c=>!c.silent);
+  let done=0,failed=0,next=0;st.textContent=`AI 转写中 0 / ${todo.length}…`;
+  const worker=async()=>{while(next<todo.length){const c=todo[next++];
+    try{const txt=await transcribe(wav(data.subarray(c.a,c.b),rate),'part.wav',(terms()?'专有名词：'+terms():''));addAISeg(txt,Math.round(c.a/rate*1000))}
+    catch(err){failed++;warn(oaErr(err.message));if(/密钥|余额/.test(oaErr(err.message))){next=todo.length}}
+    done++;prog(done/todo.length);st.textContent=`AI 转写中 ${done} / ${todo.length}…`}};
+  await Promise.all([worker(),worker(),worker()]);
+  data=null;prog(null);st.textContent=failed?`转写完成（有 ${failed} 段失败）`:'转写完成 ✓';toast('转写完成，可以做 AI 总结或导出了');persist();draw()});
+
 const startRec=()=>{
+  if(engine==='ai'){if(!oaKey()){toast('先在「AI 设置」里填 OpenAI 密钥');open('#sDrawer');return}
+    warn('');diag={restarts:0,err:'',heard:0};want=true;runStart=Date.now();lastSumAt=Date.now();tick=setInterval(showTime,500);setUI();wake();
+    startAI().catch(e=>{want=false;ai=null;finish();warn(/NotAllowed|Permission/i.test(e.name+e.message)?'没有麦克风权限：设置 → App → Safari → 麦克风 → 允许，然后刷新网页。':'无法开始录音：'+e.message)});return}
   if(!R){warn('这个浏览器不支持语音识别。请用 iPad 的 Safari，或电脑上的 Chrome / Edge 打开。');return}
-  warn('');want=true;runStart=Date.now();lastSumAt=Date.now();tick=setInterval(showTime,500);setUI();wake();
+  warn('');diag={restarts:0,err:'',heard:0};want=true;runStart=Date.now();lastSumAt=Date.now();tick=setInterval(showTime,500);setUI();wake();
   try{startEngine()}catch(e){want=false;finish();warn('启动失败，请再点一次。')}};
-const stopRec=()=>{want=false;if(rec)try{rec.stop()}catch(e){finish()}else finish();setUI()};
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){wake();if(want&&!live)try{startEngine()}catch(e){}}});
+const stopRec=()=>{if(engine==='ai'&&(ai||want)){want=false;stopAI();setUI();return}want=false;if(rec)try{rec.stop()}catch(e){finish()}else finish();setUI()};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){wake();if(want&&!live&&engine==='free')try{startEngine()}catch(e){}}});
 
 $('#recBtn').addEventListener('click',()=>{want?stopRec():startRec()});
 $('#langs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cur.lang=b.dataset.l;drawLangs();persist();
   if(want&&rec){try{rec.stop()}catch(e){}toast('已切换到 '+b.textContent)}});
-$('#tx').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('.seg').dataset.i;const s=cur.segs[i];
+$('#tx').addEventListener('click',e=>{const j=e.target.closest('[data-a=jump]');if(j){seekTo(cur.segs[+j.closest('.seg').dataset.i].t);return}const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('.seg').dataset.i;const s=cur.segs[i];
   if(b.dataset.a==='star')s.star=!s.star;
   if(b.dataset.a==='who'){const L=['',...spkList()];s.spk=L[(L.indexOf(s.spk||'')+1)%L.length]}
   if(b.dataset.a==='del')cur.segs.splice(i,1);
@@ -426,6 +561,7 @@ const makePdf=async()=>{await loadLib(CDN+'jspdf/2.5.1/jspdf.umd.min.js');const 
 const makePng=async()=>{const [c]=await renderPages(true);return await new Promise(r=>c.toBlob(r,'image/png'))};
 const MIME={txt:'text/plain',md:'text/markdown',srt:'application/x-subrip',csv:'text/csv'};
 const makeFile=async f=>{let blob;
+  if(f==='audio'){if(!cur.clips||!cur.clips.length)throw new Error('noaudio');const c=cur.clips[0];const b=await idb.get(c.id);if(!b)throw new Error('noaudio');const mt=b.type||c.type||'';const ext=(b.name&&b.name.includes('.'))?b.name.split('.').pop():/wav/.test(mt)?'wav':/mpeg|mp3/.test(mt)?'mp3':/webm/.test(mt)?'webm':/ogg/.test(mt)?'ogg':'m4a';return new File([b],`${base()}.${ext}`,{type:mt||'audio/mp4'})}
   if(f==='xlsx')blob=await makeXlsx();else if(f==='pdf')blob=await makePdf();else if(f==='png')blob=await makePng();
   else blob=new Blob([text[f]()],{type:MIME[f]+';charset=utf-8'});
   return new File([blob],`${base()}${f==='png'?'_总结':''}.${f}`,{type:blob.type})};
@@ -437,7 +573,7 @@ const share=files=>navigator.share({files,title:title()}).catch(e=>{if(e.name!==
 $('#fmt').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;if(!cur.segs.length){toast('还没有内容');return}
   const list=b.dataset.f==='all'?['pdf','xlsx','png','csv','md','txt','srt']:[b.dataset.f];b.disabled=true;const old=b.innerHTML;b.querySelector('b').textContent='生成中…';
   try{for(const f of list){const file=await makeFile(f);readyFiles=readyFiles.filter(x=>x.name!==file.name);readyFiles.unshift(file)}drawReady();toast('已生成，点“分享到 App”或“下载”')}
-  catch(err){toast(err.message==='lib'?'需要联网才能生成这个格式':'生成失败，请再试一次')}
+  catch(err){toast(err.message==='lib'?'需要联网才能生成这个格式':err.message==='noaudio'?'这条记录没有录音（只有 AI 识别模式和导入文件会保存录音）':'生成失败，请再试一次')}
   b.disabled=false;b.innerHTML=old});
 $('#ready').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.share)share([readyFiles[+b.dataset.share]]);if(b.dataset.dl)dl(readyFiles[+b.dataset.dl]);if('shareall' in b.dataset)share(readyFiles)});
@@ -452,14 +588,14 @@ $('#expBtn').addEventListener('click',()=>{readyFiles=[];drawReady();open('#eDra
 $('#setBtn').addEventListener('click',()=>open('#sDrawer'));
 $('#sDrawer').addEventListener('click',()=>setTimeout(setUI,0));
 $('#newBtn').addEventListener('click',()=>{if(want)stopRec();if(!cur.segs.length&&!cur.notes){toast('当前就是新记录');return}cur=newSession();sessions.unshift(cur);persist();loadSession();toast('已新建记录')});
-$('#clrBtn').addEventListener('click',()=>{const b=$('#clrBtn');if(b.dataset.c){cur.segs=[];cur.notes='';cur.sum='';cur.sumUpTo=0;cur.elapsed=0;persist();loadSession();b.textContent='清空本条';delete b.dataset.c;return}
+$('#clrBtn').addEventListener('click',()=>{const b=$('#clrBtn');if(b.dataset.c){(cur.clips||[]).forEach(c=>idb.del(c.id).catch(()=>{}));cur.clips=[];cur.segs=[];cur.notes='';cur.sum='';cur.sumUpTo=0;cur.elapsed=0;persist();loadSession();b.textContent='清空本条';delete b.dataset.c;return}
   b.dataset.c=1;b.textContent='再点一次确认清空';setTimeout(()=>{b.textContent='清空本条';delete b.dataset.c},3000)});
 const drawHist=()=>{$('#hist').innerHTML=sessions.map((s,i)=>`<button data-i="${i}"><b>${esc(s.title||new Date(s.created).toLocaleString('zh-CN'))}${s===cur?' · 当前':''}</b><span>${s.title?esc(new Date(s.created).toLocaleString('zh-CN'))+' · ':''}${esc((s.segs[0]?s.segs[0].text:'（空）').slice(0,30))} · ${s.segs.length} 句 · ${fmt(s.elapsed||0)}</span></button>`).join('')};
 $('#histBtn').addEventListener('click',()=>{drawHist();open('#hDrawer')});
 $('#hist').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(want)stopRec();cur=sessions[+b.dataset.i];loadSession();$('#hDrawer').classList.remove('open')});
 window.addEventListener('beforeunload',e=>{if(want){e.preventDefault();e.returnValue=''}});
-loadSession();setUI();
-if(!R)warn('这个浏览器不支持语音识别。请用 iPad 的 Safari，或电脑上的 Chrome / Edge 打开。');
+loadSession();setEngine(engine);
+if(!R&&engine==='free')warn('这个浏览器不支持语音识别。请用 iPad 的 Safari，或电脑上的 Chrome / Edge 打开。');
 }
 </script>
 </body>
