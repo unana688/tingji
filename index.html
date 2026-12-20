@@ -959,7 +959,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const gmText=j=>{if(typeof j.output_text==='string')return j.output_text;let t='';
   const walk=a=>(a||[]).forEach(s=>{if(s&&s.type==='text'&&typeof s.text==='string')t+=s.text;else if(s&&s.content)walk(s.content);else if(s&&s.parts)walk(s.parts.map(p=>({type:'text',text:p.text||''})))});
   walk(j.steps||j.outputs);if(!t&&j.candidates)walk(j.candidates.map(c=>c.content));return t};
-const gmErr=(st,m)=>st===400&&/api key|API_KEY/i.test(m)||st===401||st===403?'gemini:Gemini 密钥不对或没有权限，请检查。':st===429?'gemini:Gemini 免费额度用完或太频繁，稍后再试。':'gemini:Gemini 出错：'+m;
+const gmErr=(st,m)=>st===400&&/api key|API_KEY/i.test(m)||st===401||st===403?'gemini:Gemini 密钥不对或没有权限，请检查。':st===429?(/per day|daily|PerDay/i.test(m)?'gemini:今天的免费额度用完了，每天下午 4～5 点（韩国时间）恢复。':'gemini:Gemini 免费额度用完或太频繁，稍后再试。'):'gemini:Gemini 出错：'+m;
 let gmWait=0;
 const gmPost=async(body,label)=>{
   for(let a=0;a<6;a++){
@@ -1224,19 +1224,23 @@ const oaTranscribe=async(blob,name,prompt)=>{
   return ''};
 const b64=blob=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=()=>no(r.error);r.readAsDataURL(blob)});
 const GM_PROMPT=tm=>'把这段音频逐字转写成文字。音频里可能有中文、英文、韩文、日文，或者几种语言混着说：每句话保持它原来的语言，不要翻译，不要总结，不要加时间戳、说话人或任何解释。听不清的地方跳过。如果没有人说话，只输出空字符串。'+(tm?'专有名词以此为准：'+tm:'');
-const gmTranscribe=async(blob,mime,ctx)=>{const data=await b64(blob);const tm=terms();
+let gmTrOff=false;
+const GM_TR_PROMPT=(tm,L)=>'把这段音频逐字转写，并翻译成'+L+'。音频里可能有中文、英文、韩文、日文，或者几种语言混着说。按说话的顺序，每句话输出一行，格式是：原文 ||| '+L+'译文。原文保持原来的语言，不要总结，不要加时间戳、说话人或解释。原文本来就是'+L+'的，译文照抄原文。听不清的地方跳过。如果没有人说话，什么都不输出。'+(tm?'专有名词以此为准：'+tm:'');
+const splitTr=raw=>{const lines=(raw||'').split(/\n+/).map(x=>x.trim()).filter(Boolean);if(!lines.some(l=>l.includes('|||')))return {text:(raw||'').trim(),tr:null};const o=[],t=[];for(const l of lines){const [a,b]=l.split('|||');if(a&&a.trim()){o.push(a.trim());t.push((b||'').trim())}}return {text:o.join(' '),tr:t.join(' ')}};
+const gmTranscribe=async(blob,mime,ctx,trL)=>{const data=await b64(blob);const tm=terms();
+  if(trL&&!gmTrOff){try{return (await gmGen2(data,mime,GM_TR_PROMPT(tm,trL)+(ctx?'\n上文（仅供参考，不要输出）：'+ctx.slice(-300):''))).trim()}catch(e){if(/密钥|网络/.test(e.message))throw e;gmTrOff=true}}
   if(ls.get('tj.gmPlan','transcribe')==='transcribe'){
     const cfg={language_codes:[]};const vocab=tm?tm.split(/[,，、]/).map(x=>x.trim()).filter(Boolean).slice(0,100):[];if(vocab.length)cfg.custom_vocabulary=vocab;
     try{return (await gmPost({model:'gemini-3.5-transcribe',input:[{type:'audio',data,mime_type:mime}],generation_config:{transcription_config:cfg}})).trim()}
-    catch(e){if(/密钥|额度|网络/.test(e.message))throw e;ls.set('tj.gmPlan','flash');diag.err='转写模型不可用，已改用 Gemini Flash'}}
+    catch(e){if(/密钥|网络/.test(e.message))throw e;if(!/额度/.test(e.message)){ls.set('tj.gmPlan','flash');diag.err='转写模型不可用，已改用 Gemini Flash'}}}
   return (await gmGen2(data,mime,GM_PROMPT(tm)+(ctx?'\n上文（仅供参考，不要输出）：'+ctx.slice(-300):''))).trim()};
-const gmGen2=async(data,mime,prompt)=>{let i=+ls.get('tj.gmAudioIdx','0');const L=['gemini-3.5-flash-lite','gemini-3.8-flash','gemini-3.6-flash','gemini-2.5-flash'];
-  for(;i<L.length;i++){try{const t=await gmPost({model:L[i],input:[{type:'text',text:prompt},{type:'audio',data,mime_type:mime}]});ls.set('tj.gmAudioIdx',String(i));return t}
-    catch(e){if(e.status===404||(e.status===400&&!/密钥/.test(e.message)))continue;throw e}}
+const gmGen2=async(data,mime,prompt)=>{let i=+ls.get('tj.gmAudioIdx','0'),hit=false;const L=['gemini-3.5-flash-lite','gemini-3.8-flash','gemini-3.6-flash','gemini-2.5-flash'];
+  for(;i<L.length;i++){try{const t=await gmPost({model:L[i],input:[{type:'text',text:prompt},{type:'audio',data,mime_type:mime}]});if(!hit)ls.set('tj.gmAudioIdx',String(i));return t}
+    catch(e){if(e.status===429)hit=true;if(e.status===404||e.status===429||(e.status===400&&!/密钥/.test(e.message))){if(e.status===429&&i===L.length-1)throw e;continue}if(0)continue;throw e}}
   throw new Error('gemini:没有可用的 Gemini 模型。')};
 let provider=ls.get('tj.provider','gemini');
 const aiKey=()=>provider==='gemini'?gmKey():oaKey();
-const transcribeAny=(blob,mime,ctx)=>provider==='gemini'?gmTranscribe(blob,mime,ctx):oaTranscribe(blob,'audio.'+(/wav/.test(mime)?'wav':extOf(mime)),(terms()?'专有名词：'+terms()+'。':'')+(ctx||''));
+const transcribeAny=(blob,mime,ctx,trL)=>provider==='gemini'?gmTranscribe(blob,mime,ctx,trL):oaTranscribe(blob,'audio.'+(/wav/.test(mime)?'wav':extOf(mime)),(terms()?'专有名词：'+terms()+'。':'')+(ctx||''));
 const setProv=p=>{provider=p;ls.set('tj.provider',p);document.querySelectorAll('#prov button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===p));$('#provGm').hidden=p!=='gemini';$('#provOa').hidden=p!=='openai';drawMeta()};
 $('#prov').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!want)setProv(b.dataset.v)});
 $('#gmKey').addEventListener('change',e=>{ls.set('tj.gmKey',e.target.value.trim());setUI();drawMeta()});
@@ -1249,8 +1253,9 @@ $('#oaTest').addEventListener('click',async()=>{ls.set('tj.oaKey',oaKey());$('#o
 const detect=t=>{const n=re=>(t.match(re)||[]).length;const ko=n(/[가-힯]/g),ja=n(/[぀-ヿ]/g),zh=n(/[一-鿿]/g),en=n(/[A-Za-z]+/g)*2;
   if(ja&&ja*3>=zh)return 'ja';const m=Math.max(ko,zh,en);return m===0?cur.lang:m===ko?'ko':m===zh?'zh':'en'};
 const JUNK=/^(谢谢观看|謝謝觀看|字幕由.*|请不吝点赞.*|Thank you for watching\.?|Thanks for watching!?|구독과 좋아요.*|ご視聴ありがとうございました。?|\.+|…+)$/i;
-const addAISeg=(text,t)=>{text=(text||'').trim();if(!text||JUNK.test(text))return;
-  const s={t,text,lang:detect(text),star:false,spk};cur.segs.push(s);cur.segs.sort((a,b)=>a.t-b.t);translate(s);persist();draw()};
+const addAISeg=(raw,t)=>{const p=splitTr(raw);const text=(p.text||'').trim();if(!text||JUNK.test(text))return;
+  const s={t,text,lang:detect(text),star:false,spk};cur.segs.push(s);cur.segs.sort((a,b)=>a.t-b.t);
+  if(p.tr!==null){const ln=(LANGS.find(l=>l.k===s.lang)||{}).n;s.tr=(ln===$('#trLang').value||p.tr===text)?'':p.tr}else translate(s);persist();draw()};
 const ctxPrompt=()=>{const tm=terms();const tail=cur.segs.slice(-3).map(s=>s.text).join(' ');return (tm?'专有名词：'+tm+'。':'')+tail};
 
 /* audio storage (IndexedDB) */
@@ -1269,11 +1274,14 @@ const seekTo=async t=>{if(!cur.clips||!cur.clips.length)return;const c=[...cur.c
 let ai=null,aiQ=Promise.resolve(),aiPending=0;
 const pickMime=()=>['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/aac'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))||'';
 const extOf=m=>/mp4|aac/.test(m)?'m4a':/ogg/.test(m)?'ogg':'webm';
-const showAIDiag=()=>{$('#diag').textContent=want&&engine==='ai'||aiPending?`AI 识别（${provider==='gemini'?'Gemini 免费':'OpenAI'}）· 待识别 ${aiPending} 段${gmWait?' · 免费额度限速，自动等待中':''}${diag.err?' · '+diag.err:''}`:''};
+const showAIDiag=()=>{$('#diag').textContent=want&&engine==='ai'||aiPending?`AI 识别（${provider==='gemini'?'Gemini 免费':'OpenAI'}）${ai&&ai.chunk&&ai.chunk.len>16000?' · 正在听 '+Math.round(ai.chunk.len/16000)+' 秒':''} · 待识别 ${aiPending} 段${gmWait?' · 免费额度限速，自动等待中':''}${diag.err?' · '+diag.err:''}`:''};
 const enqueue=(blob,mime,t)=>{if(blob.size<4000)return;aiPending++;showAIDiag();const ctx=cur.segs.slice(-3).map(s=>s.text).join(' ');
-  aiQ=aiQ.then(()=>transcribeAny(blob,mime,ctx).then(x=>addAISeg(x,t)).catch(e=>{diag.err=oaErr(e.message);warn(diag.err)})).finally(()=>{aiPending--;showAIDiag()})};
+  const trL=provider==='gemini'&&S.liveTr()?$('#trLang').value:'';
+  aiQ=aiQ.then(()=>transcribeAny(blob,mime,ctx,trL).then(x=>addAISeg(x,t)).catch(e=>{diag.err=oaErr(e.message);warn(diag.err)})).finally(()=>{aiPending--;showAIDiag()})};
 const down=(f32,from,to)=>{if(from===to)return f32;const r=from/to,n=Math.floor(f32.length/r),o=new Float32Array(n);for(let i=0;i<n;i++){const a=Math.floor(i*r),b=Math.min(f32.length,Math.floor((i+1)*r));let s=0;for(let k=a;k<b;k++)s+=f32[k];o[i]=s/Math.max(1,b-a)}return o};
-const flushChunk=force=>{const c=ai.chunk;ai.chunk={bufs:[],len:0,t:elapsedNow(),start:Date.now(),voiced:false};
+const flushChunk=split=>{const c=ai.chunk;ai.chunk={bufs:[],rs:[],len:0,t:elapsedNow(),start:Date.now(),voiced:false};
+  if(typeof split==='number'&&split<c.bufs.length-1){const rb=c.bufs.slice(split+1),rr=(c.rs||[]).slice(split+1);c.bufs=c.bufs.slice(0,split+1);c.len=c.bufs.reduce((a,b)=>a+b.length,0);const rl=rb.reduce((a,b)=>a+b.length,0);
+    ai.chunk={bufs:rb,rs:rr,len:rl,t:c.t+Math.round(c.len/16),start:Date.now()-Math.round(rl/16),voiced:true,e2:rr.reduce((a,r,q)=>a+r*r*rb[q].length,0),n:rl};c.e2=(c.e2||0)-ai.chunk.e2;c.n=c.len}
   const cr=c.n?Math.sqrt(c.e2/c.n):0;if(c.len<16000*1.2||(!c.voiced&&cr<0.0015))return;const f=new Float32Array(c.len);let o=0;for(const b of c.bufs){f.set(b,o);o+=b.length}enqueue(wav(gainArr(f,cr>0.0001?Math.max(1,Math.min(30,0.07/cr)):1),16000),'audio/wav',c.t)};
 const NATIVE=!!(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.tj);
 const nat=m=>{try{window.webkit.messageHandlers.tj.postMessage(m)}catch(e){}};
@@ -1284,7 +1292,7 @@ window.tjNative={
   level:v=>{natLv.push(+v||0);if(natLv.length>200)natLv.splice(0,natLv.length-200)},
   pending:n=>{aiPending=+n||0;showAIDiag()},
   seg:(sid,t,text)=>{text=(text||'').trim();if(!text||JUNK.test(text))return;const s0=sessions.find(x=>String(x.id)===String(sid));
-    if(!s0||s0===cur){addAISeg(text,t);return}const s={t,text,lang:detect(text),star:false,spk:'我'};s0.segs.push(s);s0.segs.sort((a,b)=>a.t-b.t);persist()},
+    if(!s0||s0===cur){addAISeg(text,t);return}const pp=splitTr(text);const s={t,text:pp.text,tr:pp.tr||'',lang:detect(pp.text),star:false,spk:'我'};s0.segs.push(s);s0.segs.sort((a,b)=>a.t-b.t);persist()},
   stopped:async(sid,name,auto)=>{const s0=sessions.find(x=>String(x.id)===String(sid))||cur;
     if(ai&&ai.native){const a=ai;ai=null;live=false;want=false;finish();setUI();if(auto)warn('已到单次最长时长，自动停止。点绿色按钮可以继续录，会接在同一条记录后面。');natSave(a,s0,name)}
     else if(natStopWait){const a=natStopWait;natStopWait=null;natSave(a,s0,name)}},
@@ -1294,7 +1302,7 @@ const natSave=async(a,s0,name)=>{if(!name)return;try{const r=await fetch('rec/'+
   await idb.put(a.clip.id,blob);s0.clips=(s0.clips||[]).concat([{...a.clip,type:blob.type||'audio/mp4'}]);persist();if(s0===cur){showPlayer();draw()}}catch(e){toast('录音保存失败')}};
 const startNativeAI=()=>new Promise((ok,no)=>{if(provider!=='gemini'){no(new Error('App 版目前用 Gemini 识别，请在设置里选 Gemini'));return}
   natStart={ok,no};const tm=terms();
-  nat({cmd:'start',key:gmKey(),vocab:tm?tm.split(/[,，、]/).map(x=>x.trim()).filter(Boolean).slice(0,100):[],prompt:GM_PROMPT(tm),plan:ls.get('tj.gmPlan','transcribe'),base:elapsedNow(),sid:String(cur.id),limit:limitMs()});
+  const trL=S.liveTr()?$('#trLang').value:'';nat({cmd:'start',key:gmKey(),trPrompt:trL?GM_TR_PROMPT(tm,trL):'',vocab:tm?tm.split(/[,，、]/).map(x=>x.trim()).filter(Boolean).slice(0,100):[],prompt:GM_PROMPT(tm),plan:ls.get('tj.gmPlan','transcribe'),base:elapsedNow(),sid:String(cur.id),limit:limitMs()});
   setTimeout(()=>{if(natStart){natStart.no(new Error('录音没有启动，请再点一次'));natStart=null}},8000)}).then(()=>{
   ai={native:true,clip:{id:'c'+Date.now(),offset:elapsedNow()}};live=true;natLv=[];setUI();showAIDiag();waveLoop()});
 const startAI=async()=>{if(NATIVE)return startNativeAI();
@@ -1307,14 +1315,15 @@ const startAI=async()=>{if(NATIVE)return startNativeAI();
   let full=null;const fullParts=[];const mime=pickMime();
   if(window.MediaRecorder){try{full=new MediaRecorder(stream,mime?{mimeType:mime}:{});full.ondataavailable=e=>{if(e.data&&e.data.size)fullParts.push(e.data)};full.start(1000)}catch(e){full=null}}
   const clip={id:'c'+Date.now(),offset:elapsedNow()};
-  const G=provider==='gemini';const MIN=G?7000:4000,MAX=G?25000:15000;
-  ai={stream,ctx,an,proc,full,fullParts,mime,clip,floor:0.004,lastVoice:0,chunk:{bufs:[],len:0,t:elapsedNow(),start:Date.now(),voiced:false}};live=true;
+  const G=provider==='gemini';const MIN=G?5000:4000,MAX=G?20000:15000,GAP=900;
+  ai={stream,ctx,an,proc,full,fullParts,mime,clip,floor:0.004,lastVoice:0,chunk:{bufs:[],rs:[],len:0,t:elapsedNow(),start:Date.now(),voiced:false}};live=true;
   proc.onaudioprocess=ev=>{const out=ev.outputBuffer.getChannelData(0);out.fill(0);if(!ai)return;const inp=ev.inputBuffer.getChannelData(0);
     let s=0;for(let i=0;i<inp.length;i++)s+=inp[i]*inp[i];const rms=Math.sqrt(s/inp.length);
     ai.floor=rms<ai.floor?rms*0.3+ai.floor*0.7:ai.floor*0.9995+rms*0.0005;ai.chunk.e2=(ai.chunk.e2||0)+rms*rms*inp.length;ai.chunk.n=(ai.chunk.n||0)+inp.length;const thr=Math.max(0.006,ai.floor*2.2);const now=Date.now();
     if(rms>thr){ai.lastVoice=now;ai.chunk.voiced=true}
-    const d=down(new Float32Array(inp),ctx.sampleRate,16000);ai.chunk.bufs.push(d);ai.chunk.len+=d.length;
-    const dur=now-ai.chunk.start;if((dur>MIN&&ai.chunk.voiced&&now-ai.lastVoice>700)||dur>MAX)flushChunk()};
+    const d=down(new Float32Array(inp),ctx.sampleRate,16000);ai.chunk.bufs.push(d);(ai.chunk.rs||(ai.chunk.rs=[])).push(rms);ai.chunk.len+=d.length;if(now-(ai.dg||0)>1000){ai.dg=now;showAIDiag()}
+    const dur=now-ai.chunk.start;if(dur>MIN&&ai.chunk.voiced&&now-ai.lastVoice>GAP)flushChunk();
+    else if(dur>MAX){const rs=ai.chunk.rs,n=rs.length,from=Math.max(1,n-Math.round(n*5000/dur));let k=n-1,mv=1e9;for(let q=from;q<n;q++){if(rs[q]<mv){mv=rs[q];k=q}}flushChunk(k)}};
   setUI();showAIDiag();waveLoop()};
 const stopAI=()=>{if(ai&&ai.native){natStopWait=ai;ai=null;live=false;nat({cmd:'stop'});finish();return}if(!ai)return finish();const a=ai;try{flushChunk()}catch(e){}try{a.proc.disconnect()}catch(e){}
   const done=async()=>{a.stream.getTracks().forEach(t=>t.stop());try{a.ctx.close()}catch(e){}
